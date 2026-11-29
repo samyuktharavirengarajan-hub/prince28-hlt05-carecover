@@ -3,6 +3,7 @@ import json
 import logging
 import secrets
 from collections.abc import AsyncIterator
+from pathlib import Path
 from typing import Annotated
 
 from fastapi import Depends, Header, HTTPException, Request
@@ -84,23 +85,43 @@ async def get_queue(request: Request) -> Queue:
 
 def get_manifest(request: Request) -> list[dict]:
     path = request.app.state.settings.manifest_file
+    manual_path = path.with_name("manual_manifest.jsonl")
 
-    if not path.is_file():
-        return []
+    records_by_path: dict[str, dict] = {}
 
-    latest: dict[str, dict] = {}
-
-    for line in path.read_text(encoding="utf-8").splitlines():
-        try:
-            record = json.loads(line)
-        except json.JSONDecodeError:
+    for manifest_path in (path, manual_path):
+        if not manifest_path.is_file():
             continue
 
-        url = record.get("url")
-        if url:
-            latest[url] = record
+        latest: dict[str, dict] = {}
 
-    return list(latest.values())
+        for line in manifest_path.read_text(encoding="utf-8").splitlines():
+            try:
+                record = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+
+            raw_path = record.get("file_path") or record.get("path")
+            if not raw_path:
+                continue
+
+            record["path"] = raw_path
+            key = record.get("url") if manifest_path == path else raw_path
+
+            if key:
+                latest[key] = record
+
+        for record in latest.values():
+            if record.get("status") != "downloaded":
+                continue
+
+            local_path = Path(str(record["path"]).replace(chr(92), "/"))
+            if not local_path.is_file():
+                continue
+
+            records_by_path[record["path"]] = record
+
+    return list(records_by_path.values())
 
 
 def require_admin(
