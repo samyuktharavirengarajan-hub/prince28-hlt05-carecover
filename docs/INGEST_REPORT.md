@@ -1,5 +1,7 @@
 # CareCover - Ingestion Report
 
+<!-- generated:start -->
+
 ## Configuration
 
 - Ingestion concurrency: 2
@@ -47,3 +49,5 @@
 
 ## Dead-letter items
 - parse: no_text_layer
+
+<!-- generated:end -->

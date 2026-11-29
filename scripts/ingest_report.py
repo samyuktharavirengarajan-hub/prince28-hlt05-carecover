@@ -16,6 +16,8 @@ async def main() -> None:
     lines = [
         "# CareCover - Ingestion Report",
         "",
+        "<!-- generated:start -->",
+        "",
         "## Configuration",
         "",
         f"- Ingestion concurrency: {settings.ingest_concurrency}",
@@ -134,6 +136,7 @@ async def main() -> None:
     else:
         lines.append("- No failed items.")
 
+    lines.extend(["", "<!-- generated:end -->"])
     output = Path("docs/INGEST_REPORT.md")
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text("\n".join(lines), encoding="utf-8")

@@ -312,8 +312,8 @@ def main() -> int:
             )
 
             status, body = call(
-                f"{base}/v1/chat",
-                {"message": "Reply with OK.", "stream": False},
+                f"{base}/v1/chat?stream=false",
+                {"message": "Reply with OK."},
             )
             who = body.get("provider") if isinstance(body, dict) else None
 
@@ -325,7 +325,7 @@ def main() -> int:
             )
 
             status, body = call(f"{base}/v1/usage")
-            calls = body.get("calls", 0) if isinstance(body, dict) else 0
+            calls = body.get("totals", {}).get("calls", 0) if isinstance(body, dict) else 0
 
             check(
                 "LIVE",
