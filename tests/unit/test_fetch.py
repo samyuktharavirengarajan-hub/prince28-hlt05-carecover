@@ -222,3 +222,15 @@ def test_robots_returns_unknown_for_other_client_errors():
         result = check_robots("https://example.com/test.pdf")
 
     assert result == "robots_unknown"
+
+
+def test_robots_returns_unknown_for_html_response():
+    response = Mock()
+    response.status_code = 200
+    response.text = "<!doctype html><html><body>Website</body></html>"
+    response.headers = {"Content-Type": "text/html"}
+
+    with patch("carecover.ingest.fetch.httpx.get", return_value=response):
+        result = check_robots("https://example.com/test.pdf")
+
+    assert result == "robots_unknown"
