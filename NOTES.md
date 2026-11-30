@@ -800,3 +800,57 @@ All three filters returned HTTP 200 with the expected results. The scheme filter
 
 - Generated report: `docs/INGEST_REPORT.md`.
 - Report generator: `scripts/ingest_report.py`.
+
+## D11 - Document chunking and persistence
+
+### Implementation
+- Added fixed-size and structure-aware chunking strategies.
+- Added token estimation, SHA-256 content hashes, page ranges and heading metadata.
+- Structure-aware chunking recognises paragraphs, tables, lists and code blocks.
+- Large sections are grouped into parent chunks with linked child chunks without truncating section content.
+- Added PostgreSQL persistence with separate storage per document and strategy.
+- Added idempotent replacement, metadata refresh, chunk statistics and reproducible spot-check sampling.
+- Integrated chunk creation into the ingestion worker. Existing chunks are reused on retries, and chunk persistence is committed before optional extraction.
+
+### Corpus results
+- Documents chunked: 4.
+- Strategies evaluated: fixed and structure.
+- Maximum configured chunk size: 400 estimated tokens.
+- Both strategies produced zero chunks above the configured limit.
+
+### Strategy comparison
+
+| Metric | Fixed | Structure |
+|---|---:|---:|
+| Total chunks | 290 | 542 |
+| Leaf chunks | 290 | 496 |
+| Parent chunks | 0 | 46 |
+| Leaf tokens | 70,114 | 61,628 |
+| Median tokens | 257 | 56 |
+| Average tokens | 241.8 | 124.2 |
+| Tiny chunks (<40 tokens) | 33 | 227 |
+| Over-limit chunks | 0 | 0 |
+| Duplicate hash groups | 2 | 5 |
+
+### Quality observations
+- Fixed chunking produced a more compact chunk-size distribution in this corpus.
+- Structure-aware chunking preserved hierarchical context through parent-child relationships and recognised structured content.
+- Spot checks identified source PDF extraction defects, including broken columns, fragmented words and malformed tables.
+- These extraction defects are upstream of chunking and require separate parser-quality improvements.
+- Results cover the 4 documents currently processed; they do not represent the entire 10-file corpus.
+
+### Verification
+- Chunker unit tests: 18 passed.
+- Full unit test suite: 122 passed.
+- Integration tests: 23 passed.
+- Combined: 145 passed, 0 failed.
+- Ruff: all checks passed.
+- Alembic schema check: no new upgrade operations detected.
+- Both chunking strategies completed with zero processing failures.
+
+### Known limitations
+- Token counts use a character-based estimate of approximately 4 characters per token; they are not exact model-tokenizer counts.
+- Structure-aware chunking currently produces a relatively high number of tiny chunks.
+- Structure-aware chunking preserves structural boundaries and does not currently apply token overlap; overlap is used by fixed-size chunking.
+- PDF extraction quality limits the usefulness of chunks from damaged source pages.
+- Corpus-wide chunking of all 10 collected files remains future work.

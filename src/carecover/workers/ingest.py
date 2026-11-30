@@ -13,7 +13,9 @@ from pathlib import Path
 from arq import Retry
 from sqlalchemy import select
 
+from carecover.db.chunks import ChunkRepository
 from carecover.db.models import Document, IngestItem
+from carecover.ingest.chunk import chunk_pages
 from carecover.ingest.parse import ParseError, parse_file
 from carecover.ingest.store import document_id, save_document, save_failure
 from carecover.llm.extract import document_text, extract, save
@@ -133,6 +135,22 @@ async def process(ctx: dict, session, item: IngestItem) -> tuple[str, int]:
         status = "done"
 
     pages = int(document.metadata_.get("pages", 0))
+    # Persist chunks before optional extraction so extraction failures
+    # cannot roll back successfully created chunks.
+    settings = ctx["settings"]
+    strategy = settings.chunk_strategy
+    chunks = ChunkRepository(session)
+
+    if not await chunks.exists(document.id, strategy):
+        stored_pages = await chunks.pages(document.id)
+        pieces = chunk_pages(
+            stored_pages,
+            strategy=strategy,
+            max_tokens=settings.chunk_tokens,
+            overlap=settings.chunk_overlap,
+        )
+        await chunks.replace(document, strategy, pieces)
+        await session.commit()
 
     task = ctx.get("extract")
     note = document.metadata_.get("extract") or {}
@@ -152,6 +170,9 @@ async def process(ctx: dict, session, item: IngestItem) -> tuple[str, int]:
 
         await save(session, document, result, task["version"])
 
+        if result.record is not None:
+            await chunks.refresh_metadata(document)
+            await session.commit()
         if result.record is None:
             reason = result.errors[-1] if result.errors else "no valid extraction"
             raise Permanent(f"extract: {reason[:200]}")
