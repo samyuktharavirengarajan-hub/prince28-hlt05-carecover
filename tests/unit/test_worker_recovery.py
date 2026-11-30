@@ -3,7 +3,6 @@ from unittest.mock import AsyncMock, call
 
 import pytest
 
-from carecover.workers import main as worker_main
 from carecover.workers.queue import JOB, Queue
 
 
@@ -14,7 +13,6 @@ async def test_startup_recovers_queued_and_running_items(monkeypatch):
     gateway = object()
     recorder = object()
     pace = object()
-
     session = AsyncMock()
     session.__aenter__.return_value = session
 
@@ -27,6 +25,14 @@ async def test_startup_recovers_queued_and_running_items(monkeypatch):
         async def put(self, item_ids):
             assert item_ids == [12, 18, 25]
             return len(item_ids)
+
+    monkeypatch.setenv("APP_ENV", "ci")
+    monkeypatch.setenv(
+        "DATABASE_URL",
+        "postgresql://localhost:5433/app_test",
+    )
+
+    from carecover.workers import main as worker_main
 
     monkeypatch.setattr(worker_main, "make_engine", lambda settings: engine)
     monkeypatch.setattr(
