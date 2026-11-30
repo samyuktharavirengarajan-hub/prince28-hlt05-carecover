@@ -171,3 +171,59 @@ class IngestItem(Base):
     )
 
     job: Mapped[IngestJob] = relationship(back_populates="items")
+
+
+class Chunk(Base):
+    """A searchable piece of a document, produced by a chunking strategy."""
+
+    __tablename__ = "chunks"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+    document_id: Mapped[int] = mapped_column(
+        ForeignKey("documents.id", ondelete="CASCADE"),
+        index=True,
+    )
+
+    parent_id: Mapped[int | None] = mapped_column(
+        ForeignKey("chunks.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+
+    strategy: Mapped[str] = mapped_column(String(20))
+    ordinal: Mapped[int]
+    kind: Mapped[str] = mapped_column(String(10), server_default="text")
+
+    page_no: Mapped[int]
+    page_end: Mapped[int]
+
+    headings: Mapped[list[str]] = mapped_column(
+        JSONB,
+        server_default=text("'[]'::jsonb"),
+    )
+
+    metadata_: Mapped[dict[str, Any]] = mapped_column(
+        "metadata",
+        JSONB,
+        server_default=text("'{}'::jsonb"),
+    )
+
+    tokens: Mapped[int]
+    sha256: Mapped[str] = mapped_column(String(64), index=True)
+    text: Mapped[str] = mapped_column(Text)
+
+    __table_args__ = (
+        UniqueConstraint(
+            "document_id",
+            "strategy",
+            "ordinal",
+            name="uq_chunks_position",
+        ),
+        Index(
+            "ix_chunks_metadata_gin",
+            "metadata",
+            postgresql_using="gin",
+            postgresql_ops={"metadata": "jsonb_path_ops"},
+        ),
+    )

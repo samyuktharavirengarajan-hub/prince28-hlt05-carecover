@@ -43,6 +43,10 @@ class Settings(BaseSettings):
     ingest_rpm: float = 12.0
     ingest_job_timeout: int = 180
     ingest_max_tries: int = 3
+    # Chunking (Day 11). Sizes are measured in approximate tokens.
+    chunk_strategy: Literal["fixed", "structure"] = "structure"
+    chunk_tokens: int = 400
+    chunk_overlap: int = 60
 
 
 @lru_cache
