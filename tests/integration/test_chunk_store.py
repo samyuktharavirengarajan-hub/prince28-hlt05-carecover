@@ -300,6 +300,11 @@ async def test_stats_and_sample_measure_leaf_chunks(session, document):
     assert stats["maximum"] == 50
     assert stats["median"] == 40
     assert stats["over_limit"] == 1
+    assert stats["histogram"] == [
+        {"range": "0-45", "count": 2},
+        {"range": ">45", "count": 1},
+    ]
+    assert sum(bucket["count"] for bucket in stats["histogram"]) == 3
     assert stats["duplicate_hash_groups"] == 1
     assert stats["kinds"] == {"parent": 1, "text": 3}
 
@@ -318,3 +323,36 @@ async def test_stats_and_sample_measure_leaf_chunks(session, document):
 
     with pytest.raises(ValueError, match="limit_tokens must be positive"):
         await repository.stats("structure", limit_tokens=0)
+
+    # Verify that sampling covers multiple documents before
+    # selecting additional chunks from the same document.
+    second_document = Document(
+        external_id="chunk-test-002",
+        title="PM-JAY Cardiology Guidelines",
+        doc_type="pdf",
+        sha256="cd" * 32,
+        metadata_={"parser": "pymupdf", "pages": 2},
+    )
+    session.add(second_document)
+    await session.flush()
+    await repository.replace(
+        second_document,
+        "structure",
+        [
+            Piece(
+                ordinal=0,
+                kind="text",
+                text="Cardiology package coverage details.",
+                page_no=1,
+                page_end=1,
+            ),
+        ],
+    )
+    await session.commit()
+
+    balanced_sample = await repository.sample("structure", count=3, seed=11)
+    assert len(balanced_sample) == 3
+    assert len({row.document_id for row in balanced_sample}) == 2
+
+    repeated_sample = await repository.sample("structure", count=3, seed=11)
+    assert [row.id for row in balanced_sample] == [row.id for row in repeated_sample]

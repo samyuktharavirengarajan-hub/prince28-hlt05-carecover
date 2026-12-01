@@ -233,6 +233,29 @@ class ChunkRepository:
             index = round((n - 1) * fraction)
             return token_values[index]
 
+        histogram = []
+        bin_size = 50
+
+        for start in range(0, limit_tokens + 1, bin_size):
+            end = min(start + bin_size - 1, limit_tokens)
+            count = sum(start <= value <= end for value in token_values)
+
+            histogram.append(
+                {
+                    "range": f"{start}-{end}",
+                    "count": count,
+                }
+            )
+
+        over_limit_count = sum(value > limit_tokens for value in token_values)
+        if over_limit_count:
+            histogram.append(
+                {
+                    "range": f">{limit_tokens}",
+                    "count": over_limit_count,
+                }
+            )
+
         return {
             "strategy": strategy,
             "documents": documents or 0,
@@ -247,7 +270,8 @@ class ChunkRepository:
             "maximum": maximum,
             "average": round(float(average or 0), 1),
             "tiny": sum(value < 40 for value in token_values),
-            "over_limit": sum(value > limit_tokens for value in token_values),
+            "over_limit": over_limit_count,
+            "histogram": histogram,
             "duplicate_hash_groups": duplicate_rows.scalar_one(),
             "kinds": dict(histogram_rows.all()),
         }
@@ -259,7 +283,7 @@ class ChunkRepository:
         count: int = 5,
         seed: int = 3,
     ) -> list[Chunk]:
-        """Return a reproducible random sample for manual quality review."""
+        """Return a reproducible, document-balanced sample of leaf chunks."""
         if count < 0:
             raise ValueError("count must be non-negative")
 
@@ -274,5 +298,32 @@ class ChunkRepository:
             )
         )
 
+        if count == 0 or not rows:
+            return []
+
+        # Group eligible chunks so large documents cannot dominate the sample.
+        chunks_by_document: dict[int, list[Chunk]] = {}
+        for row in rows:
+            chunks_by_document.setdefault(row.document_id, []).append(row)
+
         rng = random.Random(seed)
-        return rng.sample(rows, min(count, len(rows)))
+        document_ids = list(chunks_by_document)
+        rng.shuffle(document_ids)
+
+        for chunks in chunks_by_document.values():
+            rng.shuffle(chunks)
+
+        # Select one chunk per document in each round.
+        sampled: list[Chunk] = []
+        target = min(count, len(rows))
+
+        while len(sampled) < target:
+            for document_id in document_ids:
+                available = chunks_by_document[document_id]
+                if available:
+                    sampled.append(available.pop())
+
+                    if len(sampled) == target:
+                        break
+
+        return sampled

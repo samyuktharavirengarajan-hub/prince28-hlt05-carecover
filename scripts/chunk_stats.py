@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import csv
+from pathlib import Path
 
 from carecover.config import get_settings
 from carecover.db.chunks import ChunkRepository
@@ -35,6 +37,11 @@ def parse_args() -> argparse.Namespace:
         type=int,
         default=400,
         help="Target token limit used for the over-limit metric.",
+    )
+    parser.add_argument(
+        "--histogram-csv",
+        type=Path,
+        help="Optional path to export leaf token histogram as CSV.",
     )
     return parser.parse_args()
 
@@ -77,6 +84,36 @@ async def main(args: argparse.Namespace) -> None:
                 print(f"{label:28} {stats[key]}")
 
             print(f"{'Chunk kinds':28} {stats['kinds']}")
+            print("\nLeaf chunk token histogram")
+            print("-" * 60)
+
+            max_count = max(
+                (bucket["count"] for bucket in stats["histogram"]),
+                default=0,
+            )
+
+            for bucket in stats["histogram"]:
+                count = bucket["count"]
+                bar_length = round(count / max_count * 30) if max_count else 0
+                bar = "#" * bar_length
+                print(f"{bucket['range']:12} {count:6} {bar}")
+
+            if args.histogram_csv:
+                args.histogram_csv.parent.mkdir(parents=True, exist_ok=True)
+
+                with args.histogram_csv.open(
+                    "w",
+                    newline="",
+                    encoding="utf-8",
+                ) as csv_file:
+                    writer = csv.DictWriter(
+                        csv_file,
+                        fieldnames=("range", "count"),
+                    )
+                    writer.writeheader()
+                    writer.writerows(stats["histogram"])
+
+                print(f"\nHistogram CSV saved: {args.histogram_csv}")
 
             samples = await repository.sample(
                 args.strategy,
