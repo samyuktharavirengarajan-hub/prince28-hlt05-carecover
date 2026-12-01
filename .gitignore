@@ -27,3 +27,6 @@ scripts/compare_parsers.py.backup
 scripts/inspect_llm_calls.py
 
 eval/cache/
+
+# Local database backups
+backups/
