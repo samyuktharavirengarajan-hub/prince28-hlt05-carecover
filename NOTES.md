@@ -905,49 +905,74 @@ does not represent 20 additional real healthcare corpus documents.
 - Added fixed-size and structure-aware chunking strategies.
 - Added token estimation, SHA-256 content hashes, page ranges and heading metadata.
 - Structure-aware chunking recognises paragraphs, tables, lists and code blocks.
-- Large sections are grouped into parent chunks with linked child chunks without truncating section content.
+- Large sections are grouped into parent chunks with linked child chunks.
 - Added PostgreSQL persistence with separate storage per document and strategy.
-- Added idempotent replacement, metadata refresh, chunk statistics and reproducible spot-check sampling.
+- Added idempotent replacement, metadata refresh, chunk statistics and reproducible document-balanced spot-check sampling.
 - Integrated chunk creation into the ingestion worker. Existing chunks are reused on retries, and chunk persistence is committed before optional extraction.
+- Added token-size histograms with ASCII terminal output and optional CSV export.
 
-### Corpus results
+### Corpus scope and results
 
-- Documents chunked: 4.
+- Chunkable documents evaluated: 6 parsed PDF documents.
+- Total parsed pages represented: 1,037.
 - Strategies evaluated: fixed and structure.
-- Maximum configured chunk size: 400 estimated tokens.
-- Both strategies produced zero chunks above the configured limit.
+- Configured maximum chunk size: 400 estimated tokens.
+- Both strategies completed with zero processing failures and zero chunks above the configured limit.
+- The original collected corpus contains 10 unique files (7 PDFs and 3 Excel workbooks). This chunking evaluation covers the 6 parsed PDFs in the local application database, not all 10 collected files. One PDF could not be parsed because it had no text layer; Excel workbooks and 20 database records are not part of this PDF chunking run.
 
 ### Strategy comparison
 
-| Metric                   |  Fixed | Structure |
-| ------------------------ | -----: | --------: |
-| Total chunks             |    290 |       542 |
-| Leaf chunks              |    290 |       496 |
-| Parent chunks            |      0 |        46 |
-| Leaf tokens              | 70,114 |    61,628 |
-| Median tokens            |    257 |        56 |
-| Average tokens           |  241.8 |     124.2 |
-| Tiny chunks (<40 tokens) |     33 |       227 |
-| Over-limit chunks        |      0 |         0 |
-| Duplicate hash groups    |      2 |         5 |
+| Metric | Fixed | Structure |
+|---|---:|---:|
+| Documents | 6 | 6 |
+| Total chunks | 1,787 | 2,267 |
+| Leaf chunks | 1,787 | 1,849 |
+| Parent chunks | 0 | 418 |
+| Leaf tokens | 533,681 | 479,261 |
+| Minimum tokens | 1 | 1 |
+| P10 tokens | 136 | 13 |
+| Median tokens | 340 | 352 |
+| P90 tokens | 400 | 393 |
+| Maximum tokens | 400 | 400 |
+| Average tokens | 298.6 | 259.2 |
+| Tiny chunks (<40 tokens) | 35 | 402 |
+| Over-limit chunks (>400) | 0 | 0 |
+| Duplicate hash groups | 3 | 6 |
 
-### Quality observations
+### Histogram evidence
 
-- Fixed chunking produced a more compact chunk-size distribution in this corpus.
-- Structure-aware chunking preserved hierarchical context through parent-child relationships and recognised structured content.
-- Spot checks identified source PDF extraction defects, including broken columns, fragmented words and malformed tables.
-- These extraction defects are upstream of chunking and require separate parser-quality improvements.
-- Results cover the 4 documents currently processed; they do not represent the entire 10-file corpus.
+- Fixed histogram: `docs/fixed_chunk_histogram.csv` (1,787 leaf chunks across 9 buckets).
+- Structure histogram: `docs/structure_chunk_histogram.csv` (1,849 leaf chunks across 9 buckets).
+- Both CSV totals were independently checked against the database statistics.
+- Fixed histogram has its largest bucket at 350–399 tokens: 694 chunks.
+- Structure histogram has its largest bucket at 350–399 tokens: 938 chunks.
+- Structure histogram's 0–49 bucket contains 432 chunks; fixed's contains 42.
+
+### Spot-check methodology and findings
+
+- Inspected 5 reproducible, document-balanced leaf-chunk samples per strategy using seed 3.
+- Sampling spreads the selected chunks across different documents before taking additional chunks from the same document.
+- Fixed samples included readable claim-settlement guidance and a malformed penalty table, as well as a 2-token fragment and severely garbled text.
+- Structure samples included readable claim-settlement and hospital-empanelment guidance, a fragmented package table, and 3-token and 4-token fragments.
+- Documents 25 and 26 show serious upstream PDF extraction defects, including garbled character encoding, incomplete headings and near-empty fragments.
+- The package tables also show broken row/column relationships and fragmented words.
+- These are source extraction problems, not defects that chunk-size adjustment alone can reliably fix.
+
+### Strategy rationale
+
+- I selected fixed-size chunking as the current baseline because it produced 35 tiny leaf chunks compared with 402 for structure-aware chunking, while both strategies stayed within the 400-token limit.
+- Structure-aware chunking remains a valuable alternative because it produced 418 parent chunks and preserves hierarchical context.
+- This is a chunk-quality and size-distribution decision, not proof that fixed chunking gives better retrieval accuracy. A retrieval evaluation is still required before claiming one strategy is superior for CareCover's medical-package questions.
 
 ### Verification
 
-- Chunker unit tests: 18 passed.
-- Full unit test suite: 122 passed.
-- Integration tests: 23 passed.
-- Combined: 145 passed, 0 failed.
-- Ruff: all checks passed.
-- Alembic schema check: no new upgrade operations detected.
-- Both chunking strategies completed with zero processing failures.
+- Full project test suite: 151 passed, 1 warning in 10.03 seconds.
+- Focused histogram and chunk-sampling integration test: 1 passed.
+- Chunk-store integration module: 5 passed.
+- Full-project Ruff check: passed.
+- Both real-corpus chunking runs: 6 documents processed per strategy, zero processing failures.
+- Both histogram CSV exports: totals match database leaf-chunk counts.
+- The single test warning is an optional PySocks dependency warning from urllib3; it did not cause test failures.
 
 ### Known limitations
 
@@ -955,4 +980,5 @@ does not represent 20 additional real healthcare corpus documents.
 - Structure-aware chunking currently produces a relatively high number of tiny chunks.
 - Structure-aware chunking preserves structural boundaries and does not currently apply token overlap; overlap is used by fixed-size chunking.
 - PDF extraction quality limits the usefulness of chunks from damaged source pages.
-- Corpus-wide chunking of all 10 collected files remains future work.
+- The current evaluation covers 6 parsed PDFs, not every collected file.
+- Retrieval-quality comparison remains future work.
